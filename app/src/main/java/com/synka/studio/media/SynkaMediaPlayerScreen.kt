@@ -145,6 +145,7 @@ fun SynkaMediaPlayerScreen(
     arkaParams: ArkaParams,
     arkaMasterEnabled: Boolean,
     onEditGrade: () -> Unit,
+    onPlayVideo: (List<VideoQueueItem>, Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -250,6 +251,13 @@ fun SynkaMediaPlayerScreen(
                 Intent.FLAG_GRANT_READ_URI_PERMISSION
             )
         }
+        val name = uri.lastPathSegment?.substringAfterLast('/') ?: "Local Media"
+        val pickedMime = context.contentResolver.getType(uri).orEmpty()
+        if (pickedMime.startsWith("video/")) {
+            controller?.pause()
+            onPlayVideo(listOf(VideoQueueItem(uri, name)), 0)
+            return@rememberLauncherForActivityResult
+        }
         val ctrl = controller
         if (ctrl == null) {
             Toast.makeText(
@@ -260,7 +268,6 @@ fun SynkaMediaPlayerScreen(
             return@rememberLauncherForActivityResult
         }
         playbackError = null
-        val name = uri.lastPathSegment?.substringAfterLast('/') ?: "Local Media"
         val item = MediaItem.Builder()
             .setUri(uri)
             .setMediaMetadata(
@@ -823,6 +830,14 @@ fun SynkaMediaPlayerScreen(
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (isCurrent) KansaBronze.copy(alpha = 0.16f) else ObsidianSurface)
                             .clickable {
+                                if (track.kind == MediaKind.VIDEO) {
+                                    // Videos open in the full-screen player (gestures + Color/Sound EQ)
+                                    controller?.pause()
+                                    val videos = displayedTracks.filter { it.kind == MediaKind.VIDEO }
+                                    val queue = videos.map { VideoQueueItem(it.uri, it.title) }
+                                    onPlayVideo(queue, videos.indexOfFirst { it.uri == track.uri }.coerceAtLeast(0))
+                                    return@clickable
+                                }
                                 val ctrl = controller
                                 if (ctrl == null) {
                                     Toast.makeText(

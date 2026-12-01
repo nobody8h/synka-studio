@@ -79,6 +79,10 @@ import androidx.compose.ui.unit.sp
 import com.synka.studio.display.engine.DisplayEqEngine
 import com.synka.studio.display.ui.SynkaDisplayEqScreen
 import com.synka.studio.media.SynkaMediaPlayerScreen
+import com.synka.studio.media.SynkaPlaybackService
+import com.synka.studio.media.SynkaVideoPlayer
+import com.synka.studio.media.VideoQueueItem
+import com.synka.studio.media.VideoSession
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -277,6 +281,20 @@ private fun SynkaAppShell(engine: SynkaEngine) {
         }
     }
 
+    // Full-screen video player session (null = closed)
+    var videoSession by remember { mutableStateOf<VideoSession?>(null) }
+
+    fun openVideoPlayer(queue: List<VideoQueueItem>, index: Int) {
+        if (queue.isEmpty()) return
+        val safeIndex = index.coerceIn(0, queue.lastIndex)
+        // Only one player should make sound: pause the lossless music service player.
+        runCatching { SynkaPlaybackService.activePlayer.value?.pause() }
+        val item = queue[safeIndex]
+        engine.setVisualMedia(item.uri, isVideo = true)
+        syncGenreHighlightsForFileBinding(item.uri)
+        videoSession = VideoSession(queue, safeIndex)
+    }
+
     val visualMediaPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -286,11 +304,17 @@ private fun SynkaAppShell(engine: SynkaEngine) {
             takeReadPermission(uri)
             val mime = context.contentResolver.getType(uri).orEmpty()
             val isVideo = mime.startsWith("video/")
-            engine.setVisualMedia(uri = uri, isVideo = isVideo)
-            syncGenreHighlightsForFileBinding(uri)
-            if (shouldJump) {
-                displayPaneMode = DisplayPaneMode.CLASSIC_ARKA
-                activeTab = SynkaTab.DISPLAY_EQ
+            if (isVideo && shouldJump) {
+                // Picked from Local Media: play it like a real video player
+                val name = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null } ?: "Video"
+                openVideoPlayer(listOf(VideoQueueItem(uri, name)), 0)
+            } else {
+                engine.setVisualMedia(uri = uri, isVideo = isVideo)
+                syncGenreHighlightsForFileBinding(uri)
+                if (shouldJump) {
+                    displayPaneMode = DisplayPaneMode.CLASSIC_ARKA
+                    activeTab = SynkaTab.DISPLAY_EQ
+                }
             }
         }
     }
@@ -538,12 +562,14 @@ private fun SynkaAppShell(engine: SynkaEngine) {
                                                     displayPaneMode = DisplayPaneMode.CLASSIC_ARKA
                                                     activeTab = SynkaTab.DISPLAY_EQ
                                                 },
+                                                onPlayVideo = { queue, index -> openVideoPlayer(queue, index) },
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         }
                                         LocalMediaPaneMode.CLASSIC_PICKER -> {
                                             LocalMediaScreen(
                                                 engine = engine,
+                                                onPlayVideo = { queue, index -> openVideoPlayer(queue, index) },
                                                 onVideoLoaded = { uri ->
                                                     syncGenreHighlightsForFileBinding(uri)
                                                     displayPaneMode = DisplayPaneMode.CLASSIC_ARKA
@@ -574,7 +600,18 @@ private fun SynkaAppShell(engine: SynkaEngine) {
                 if (isAudioLoaded && activeTab != SynkaTab.AUDIO_EQ) {
                     PersistentMiniPlayerBar(
                         engine = engine,
-                        onTapJumpToEq = { activeTab = SynkaTab.AUDIO_EQ }
+                        onTapJumpToEq = {
+                            val currentVideo = engine.visualUri
+                            if (engine.visualIsVideo && currentVideo != null) {
+                                // Re-open the playing video full screen instead of the EQ tab
+                                videoSession = VideoSession(
+                                    listOf(VideoQueueItem(currentVideo, engine.audioTitle.ifBlank { "Video" })),
+                                    0
+                                )
+                            } else {
+                                activeTab = SynkaTab.AUDIO_EQ
+                            }
+                        }
                     )
                 }
 
@@ -649,6 +686,16 @@ private fun SynkaAppShell(engine: SynkaEngine) {
                 )
             }
         }
+    }
+
+    // Drawn last so it covers the whole app (VLC/MX-style full screen)
+    videoSession?.let { session ->
+        SynkaVideoPlayer(
+            engine = engine,
+            session = session,
+            onSessionChange = { videoSession = it },
+            onClose = { videoSession = null }
+        )
     }
 }
 
@@ -800,7 +847,7 @@ private fun PersistentMiniPlayerBar(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "Tap to open Svara EQ",
+                    text = if (engine.visualIsVideo) "Tap to open full-screen player" else "Tap to open Svara EQ",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.secondaryText,
                     maxLines = 1

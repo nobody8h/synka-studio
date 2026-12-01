@@ -1,5 +1,6 @@
 package com.synka.studio
 
+import com.synka.studio.media.VideoQueueItem
 import android.Manifest
 import android.content.ContentUris
 import android.content.Context
@@ -144,6 +145,7 @@ private object MediaThumbnailCache {
 @Composable
 fun LocalMediaScreen(
     engine: SynkaEngine,
+    onPlayVideo: (List<VideoQueueItem>, Int) -> Unit,
     onVideoLoaded: (Uri) -> Unit,
     onAudioLoaded: (Uri, Boolean) -> Unit,
     onPickVisualSaf: () -> Unit,
@@ -725,8 +727,10 @@ fun LocalMediaScreen(
                             boundAudioName = boundAudioName,
                             onRowClick = {
                                 if (item.isVideo) {
-                                    engine.setVisualMedia(item.uri, isVideo = true)
-                                    onVideoLoaded(item.uri)
+                                    // Tap = play full screen (VLC/MX style). "Open in studio" still grades in Arka.
+                                    val videos = displayedItems.filter { it.isVideo }
+                                    val queue = videos.map { VideoQueueItem(it.uri, it.title) }
+                                    onPlayVideo(queue, videos.indexOfFirst { it.uri == item.uri }.coerceAtLeast(0))
                                 } else {
                                     engine.setAudioMedia(item.uri, item.title)
                                     onAudioLoaded(item.uri, false)
