@@ -17,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,6 +34,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Movie
@@ -69,6 +71,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,8 +91,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.ui.compose.PlayerSurface
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
-import com.synka.studio.display.model.DisplayEqState
-import com.synka.studio.display.shader.synkaDisplayEqGpu
+import com.synka.studio.ArkaParams
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -139,7 +142,9 @@ private fun hasAnyMediaReadPermission(context: Context): Boolean {
 @OptIn(UnstableApi::class)
 @Composable
 fun SynkaMediaPlayerScreen(
-    displayEqState: DisplayEqState,
+    arkaParams: ArkaParams,
+    arkaMasterEnabled: Boolean,
+    onEditGrade: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -270,6 +275,26 @@ fun SynkaMediaPlayerScreen(
         ctrl.play()
         nowPlayingTitle = name
         nowPlayingSubtitle = "Direct Local File"
+    }
+
+    // Classic Arka grade state (full AGSL grade: Synka renders these pixels itself)
+    var gradeOn by remember { mutableStateOf(true) }
+    var comparingOriginal by remember { mutableStateOf(false) }
+    var photoBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    val gradeActive = gradeOn && arkaMasterEnabled && !comparingOriginal
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { pickedUri ->
+        val uri = pickedUri ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            val bitmap = decodePreviewBitmap(context, uri)
+            if (bitmap == null) {
+                Toast.makeText(context, "Could not open this photo.", Toast.LENGTH_SHORT).show()
+            } else {
+                photoBitmap = bitmap
+            }
+        }
     }
 
     DisposableEffect(context, reconnectNonce) {
@@ -420,6 +445,48 @@ fun SynkaMediaPlayerScreen(
             Spacer(Modifier.height(8.dp))
         }
 
+        ArkaGradeBar(
+            gradeOn = gradeOn,
+            masterBypassed = !arkaMasterEnabled,
+            onGradeOnChange = { gradeOn = it },
+            onCompareChange = { comparingOriginal = it },
+            onEditGrade = onEditGrade,
+            onOpenPhoto = { photoPickerLauncher.launch(arrayOf("image/*")) }
+        )
+        Spacer(Modifier.height(10.dp))
+
+        photoBitmap?.let { bitmap ->
+            // Fixed height keeps the library list visible even for tall portrait photos
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(260.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.Black)
+                    .border(1.dp, KansaBronze.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+            ) {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = "Graded photo",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .synkaArkaGrade(arkaParams, gradeActive)
+                )
+                IconButton(
+                    onClick = { photoBitmap = null },
+                    modifier = Modifier.align(Alignment.TopEnd)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close photo",
+                        tint = Color.White
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+
         val videoPlayer: Player? = activeExoPlayer ?: controller
         if (hasVideoTrack && videoPlayer != null) {
             Box(
@@ -435,7 +502,7 @@ fun SynkaMediaPlayerScreen(
                     surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
                     modifier = Modifier
                         .fillMaxSize()
-                        .synkaDisplayEqGpu(displayEqState)
+                        .synkaArkaGrade(arkaParams, gradeActive)
                 )
             }
             Spacer(Modifier.height(10.dp))

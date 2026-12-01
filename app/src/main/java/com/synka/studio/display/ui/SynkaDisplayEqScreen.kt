@@ -73,6 +73,7 @@ import com.synka.studio.display.model.ControlScope
 import com.synka.studio.display.model.DisplayEqState
 import com.synka.studio.display.model.DisplayEqTier
 import com.synka.studio.display.shader.synkaDisplayEqGpu
+import com.synka.studio.system.ShizukuSetup
 import rikka.shizuku.Shizuku
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -508,6 +509,25 @@ fun SynkaDisplayEqScreen(
                     color = MintLive,
                     fontSize = 11.sp
                 )
+            } else {
+                // Previously nothing was shown here, so users never learned Hardware Mode exists.
+                val installed = remember(shizukuRunning) { ShizukuSetup.isInstalled(context) }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { ShizukuSetup.openOrGetShizuku(context) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (installed) {
+                            "Hardware Mode: Start Shizuku, then return"
+                        } else {
+                            "Hardware Mode (real saturation & warmth): Get Shizuku"
+                        },
+                        color = MutedText,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
 

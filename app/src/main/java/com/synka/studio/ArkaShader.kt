@@ -8,7 +8,7 @@ import androidx.annotation.RequiresApi
 
 object ArkaShader {
 
-    private const val INPUT_SHADER_NAME = "inputShader"
+    const val INPUT_SHADER_NAME = "inputShader"
 
     private const val AGSL_SOURCE = """
         uniform shader inputShader;
@@ -195,6 +195,10 @@ object ArkaShader {
         return cachedShader ?: RuntimeShader(AGSL_SOURCE).also { cachedShader = it }
     }
 
+    /** Fresh shader instance for callers that need their own (e.g. Compose layers). */
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    fun createRuntimeShader(): RuntimeShader = RuntimeShader(AGSL_SOURCE)
+
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     fun applyToView(
         targetView: View,
@@ -206,6 +210,18 @@ object ArkaShader {
             return
         }
 
+        val shader = getOrCreateShader()
+        bindUniforms(shader, params)
+
+        val effect = RenderEffect.createRuntimeShaderEffect(shader, INPUT_SHADER_NAME)
+        targetView.setRenderEffect(effect)
+        targetView.invalidate()
+        (targetView.parent as? View)?.invalidate()
+    }
+
+    /** Writes every Classic Arka control into the shader's uniforms. */
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    fun bindUniforms(shader: RuntimeShader, params: ArkaParams) {
         val norm = params.normalized()
         val bands = norm.bands
         val anySolo = bands.any { it.solo }
@@ -216,8 +232,6 @@ object ArkaShader {
             if (anySolo && !b.solo) return 0f
             return (1f + b.sat / 100f).coerceIn(0f, 2f)
         }
-
-        val shader = getOrCreateShader()
 
         shader.setFloatUniform(
             "uSatMultA",
@@ -299,11 +313,6 @@ object ArkaShader {
             norm.paper / 100f,
             norm.subzeroDimmer / 100f
         )
-
-        val effect = RenderEffect.createRuntimeShaderEffect(shader, INPUT_SHADER_NAME)
-        targetView.setRenderEffect(effect)
-        targetView.invalidate()
-        (targetView.parent as? View)?.invalidate()
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)

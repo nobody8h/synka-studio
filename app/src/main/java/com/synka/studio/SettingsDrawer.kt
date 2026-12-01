@@ -52,6 +52,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.MediaLibraryInfo
 import androidx.media3.common.util.UnstableApi
+import com.synka.studio.system.SystemColorUnlockCard
 import java.io.File
 import java.util.Locale
 import java.util.UUID
@@ -198,19 +199,8 @@ fun SettingsDrawerSheet(
                     }
                 )
 
-                val hasSecure = SynkaOverlayService.hasSecureSettingsGrant
-                DrawerActionRow(
-                    title = if (hasSecure) "Hardware B&W Ready (Granted)" else "Optional: Copy ADB Command for System B&W",
-                    subtitle = if (hasSecure) {
-                        "WRITE_SECURE_SETTINGS active for global Monochrome"
-                    } else {
-                        "pm grant com.synka.studio android.permission.WRITE_SECURE_SETTINGS"
-                    },
-                    onClick = {
-                        val cmd = "adb shell pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS"
-                        copyToClipboard(context, "Synka ADB Command", cmd)
-                        Toast.makeText(context, "Copied ADB command", Toast.LENGTH_SHORT).show()
-                    }
+                SystemColorUnlockCard(
+                    onUnlocked = { SynkaOverlayService.refreshPermissionState(context) }
                 )
             }
 
