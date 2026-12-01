@@ -7,6 +7,7 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.media.AudioManager
 import android.net.Uri
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
@@ -351,7 +352,15 @@ fun SynkaVideoPlayer(
                             val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                             startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVol
                             val current = activity?.window?.attributes?.screenBrightness ?: -1f
-                            startBrightness = if (current in 0f..1f) current else 0.5f
+                            startBrightness = if (current in 0f..1f) {
+                                current
+                            } else {
+                                // No override yet: start from the phone's real brightness, not 50%
+                                val sys = runCatching {
+                                    Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS)
+                                }.getOrDefault(128)
+                                (sys / 255f).coerceIn(0.01f, 1f)
+                            }
                         },
                         onDragEnd = {
                             if (dragMode == DragMode.SEEK) engine.seekTo(seekPreviewMs)
