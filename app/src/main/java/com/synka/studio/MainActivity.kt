@@ -223,7 +223,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun SynkaAppShell(engine: SynkaEngine) {
     val context = LocalContext.current
-    val displayEqState by DisplayEqEngine.getInstance(context).state.collectAsState()
     val colors = LocalSynkaColors.current
     val scope = rememberCoroutineScope()
 
@@ -533,7 +532,12 @@ private fun SynkaAppShell(engine: SynkaEngine) {
                                     when (localMediaPaneMode) {
                                         LocalMediaPaneMode.LOSSLESS_PLAYER -> {
                                             SynkaMediaPlayerScreen(
-                                                displayEqState = displayEqState,
+                                                arkaParams = engine.activeArka,
+                                                arkaMasterEnabled = engine.isMasterEnabled,
+                                                onEditGrade = {
+                                                    displayPaneMode = DisplayPaneMode.CLASSIC_ARKA
+                                                    activeTab = SynkaTab.DISPLAY_EQ
+                                                },
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         }

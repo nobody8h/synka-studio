@@ -104,6 +104,8 @@ fun ArkaStudio(
                 .weight(0.35f)
         )
 
+        ArkaSystemBar(engine = engine)
+
         // Bottom ~65%: Non-Scrolling Connected 4-Tab Workspace
         Column(
             modifier = Modifier
