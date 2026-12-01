@@ -48,8 +48,11 @@
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
 
+        <!-- configChanges: rotating (e.g. full-screen video) must not recreate the activity,
+             otherwise SynkaEngine is released and playback stops. Compose re-lays out itself. -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

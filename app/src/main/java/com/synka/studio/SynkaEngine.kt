@@ -132,6 +132,12 @@ class SynkaEngine(context: Context) {
     private var playerCurrentlyVideo: Boolean = false
     private var announcedAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
 
+    /**
+     * True while the full-screen video player owns the video output. While set, the small
+     * Arka preview TextureView must not grab the player's output back.
+     */
+    private var externalVideoSurfaceActive: Boolean = false
+
     private val positionPoller = object : Runnable {
         override fun run() {
             if (isReleased) return
@@ -263,6 +269,27 @@ class SynkaEngine(context: Context) {
         applyPreset(SynkaBuiltInPresets.KORA)
     }
 
+    /**
+     * Full-screen player hand-off. active=true: the caller renders exoPlayer itself.
+     * active=false: give the video output back to the Arka preview (if one is bound).
+     */
+    fun setExternalVideoSurfaceActive(active: Boolean) {
+        runOnMain {
+            if (isReleased) return@runOnMain
+            externalVideoSurfaceActive = active
+            if (!active && playerCurrentlyVideo) {
+                boundTextureViewRef?.get()?.let { exoPlayer.setVideoTextureView(it) }
+                applyVisualShader()
+            }
+        }
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        runOnMain {
+            if (!isReleased) exoPlayer.setPlaybackSpeed(speed.coerceIn(0.25f, 4f))
+        }
+    }
+
     fun bindVisualTarget(textureView: TextureView?, imageView: ImageView?) {
         runOnMain {
             if (isReleased) return@runOnMain
@@ -282,7 +309,7 @@ class SynkaEngine(context: Context) {
             boundImageViewRef = imageView?.let { WeakReference(it) }
 
             if (visualIsVideo) {
-                if (textureView != null && playerCurrentlyVideo) {
+                if (textureView != null && playerCurrentlyVideo && !externalVideoSurfaceActive) {
                     exoPlayer.setVideoTextureView(textureView)
                 }
                 if (imageView != null) {
@@ -353,7 +380,7 @@ class SynkaEngine(context: Context) {
                 }
 
                 playerCurrentlyVideo = true
-                if (textureView != null) {
+                if (textureView != null && !externalVideoSurfaceActive) {
                     exoPlayer.setVideoTextureView(textureView)
                 }
 
