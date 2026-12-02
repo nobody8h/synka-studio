@@ -119,7 +119,7 @@ class LosslessAudioRouter(
                 usbDacName = dacName,
                 bitPerfectActivated = false,
                 routeLabel = describeActiveOutputDevice(),
-                statusNote = "32-bit Float Studio path active (lossless for 16/24-bit; Svara EQ active).",
+                statusNote = "Pure 32-bit Float path: decoded without rounding, no EQ/DSP. Android mixes at the device rate (same as most players).",
                 shouldUseFloatOutput = true
             )
         }

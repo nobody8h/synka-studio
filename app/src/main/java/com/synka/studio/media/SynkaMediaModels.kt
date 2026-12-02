@@ -9,8 +9,11 @@ enum class MediaKind {
 }
 
 enum class AudioOutputMode(val label: String) {
-    /** 24-bit integer -> 32-bit float (0 bit errors), up to 192 kHz, Svara EQ active */
-    STUDIO_FLOAT_LOSSLESS("Studio 32-bit Float (EQ On)"),
+    /**
+     * 16/24-bit decoded to 32-bit float (exact, no rounding), up to 192 kHz.
+     * No EQ/DSP in this player; Android's mixer still resamples to the device rate.
+     */
+    STUDIO_FLOAT_LOSSLESS("Studio 32-bit Float (Pure, no DSP)"),
 
     /** API 34+ USB DAC mixer bypass when HAL + sink encoding match exactly (bypasses EQ) */
     USB_BIT_PERFECT_DIRECT("USB Bit-Perfect Direct (API 34+)")

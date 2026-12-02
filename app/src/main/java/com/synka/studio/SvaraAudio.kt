@@ -15,6 +15,7 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tanh
@@ -46,7 +47,11 @@ class SvaraAudio : BaseAudioProcessor() {
         val nightDialogueNorm: Float,
         val antiCrackleNorm: Float,
         val leftGain: Float,
-        val rightGain: Float
+        val rightGain: Float,
+        /** Every stage is unity: copy input bytes untouched (bit-exact). */
+        val passThrough: Boolean,
+        /** Limiter strength actually used: 0 unless the chain can push the signal above the source. */
+        val effectiveLimiterNorm: Float
     )
 
     @Volatile
@@ -155,11 +160,17 @@ class SvaraAudio : BaseAudioProcessor() {
         frameBarPeaks.fill(0f)
 
         val coeffs = activeSnap.coeffs
-        val bypassed = activeSnap.bypassed
+        // Bypass and flat settings: bit-exact copy (old bypass still re-quantised 16-bit samples)
+        val passThrough = activeSnap.bypassed || activeSnap.passThrough
+        if (passThrough) {
+            val src = inputBuffer.duplicate()
+            src.limit(startPos + frameCount * bytesPerFrame)
+            outBuffer.put(src)
+        }
         val preAmpGain = activeSnap.preAmpGain
         val widthGain = activeSnap.stereoWidthGain
         val nightNorm = activeSnap.nightDialogueNorm
-        val limiterNorm = activeSnap.antiCrackleNorm
+        val limiterNorm = activeSnap.effectiveLimiterNorm
         val leftGain = activeSnap.leftGain
         val rightGain = activeSnap.rightGain
 
@@ -176,7 +187,7 @@ class SvaraAudio : BaseAudioProcessor() {
                 }
             }
 
-            if (!bypassed) {
+            if (!passThrough) {
                 for (ch in 0 until channels) {
                     var x = (frameSamples[ch] * preAmpGain).toDouble()
                     val chOffset = ch * STAGE_COUNT
@@ -238,11 +249,14 @@ class SvaraAudio : BaseAudioProcessor() {
             for (ch in 0 until channels) {
                 val sample = frameSamples[ch].coerceIn(-1f, 1f)
                 monoAbs += abs(sample)
-                if (isFloat) {
-                    outBuffer.putFloat(sample)
-                } else {
-                    val int16 = (sample * 32767f).toInt().coerceIn(-32768, 32767).toShort()
-                    outBuffer.putShort(int16)
+                if (!passThrough) {
+                    if (isFloat) {
+                        outBuffer.putFloat(sample)
+                    } else {
+                        // Symmetric with the /32768 read above, so unity gain round-trips exactly
+                        val int16 = (sample * 32768f).roundToInt().coerceIn(-32768, 32767).toShort()
+                        outBuffer.putShort(int16)
+                    }
                 }
             }
             monoAbs /= channels.toFloat()
@@ -316,6 +330,7 @@ class SvaraAudio : BaseAudioProcessor() {
         coeffs[0] = designLowShelf(lowShelfFreq, lowShelfGainDb, sr)
 
         val nightSpeechBoostDb = (params.nightDialogue / 100f) * 4.0f
+        var boostedPeakingStage = false
         val defaultFreqs = SvaraParams.DEFAULT_FREQUENCIES_HZ
         for (i in 0 until 10) {
             val band = params.bands.getOrElse(i) { EqBand(freqHz = defaultFreqs[i]) }.clamped()
@@ -329,6 +344,7 @@ class SvaraAudio : BaseAudioProcessor() {
                 else -> 0f
             }
             val totalGainDb = (band.gainDb + contourOffset).toDouble().coerceIn(-20.0, 20.0)
+            if (totalGainDb > 0.01) boostedPeakingStage = true
             val freq = band.freqHz.toDouble().coerceIn(20.0, nyquistSafeMax)
             val q = band.q.toDouble().coerceIn(0.1, 20.0)
             coeffs[i + 1] = designPeakingEq(freq, q, totalGainDb, sr)
@@ -347,6 +363,23 @@ class SvaraAudio : BaseAudioProcessor() {
         val leftGain = if (bal > 0f) (1f - bal).coerceIn(0f, 1f) else 1f
         val rightGain = if (bal < 0f) (1f + bal).coerceIn(0f, 1f) else 1f
 
+        // Fidelity: a flat chain must not touch the audio at all, and the limiter must never
+        // squash a source that nothing has boosted (it used to soft-clip every peak above ~-2.3 dBFS).
+        val identity = BiquadCoeffs()
+        val allStagesUnity = coeffs.all { it == identity }
+        val passThrough = allStagesUnity &&
+            abs(params.preAmpDb) < 0.01f &&
+            abs(stereoWidthGain - 1f) <= 0.001f &&
+            nightDialogueNorm <= 0.005f &&
+            leftGain == 1f && rightGain == 1f
+        val hasBoost = params.preAmpDb > 0.01f ||
+            lowShelfGainDb > 0.01 ||
+            highShelfGainDb > 0.01 ||
+            boostedPeakingStage ||
+            stereoWidthGain > 1.001f ||
+            nightDialogueNorm > 0.005f
+        val effectiveLimiterNorm = if (hasBoost) antiCrackleNorm else 0f
+
         return DspSnapshot(
             sampleRate = sampleRate,
             bypassed = bypassed,
@@ -356,7 +389,9 @@ class SvaraAudio : BaseAudioProcessor() {
             nightDialogueNorm = nightDialogueNorm,
             antiCrackleNorm = antiCrackleNorm,
             leftGain = leftGain,
-            rightGain = rightGain
+            rightGain = rightGain,
+            passThrough = passThrough,
+            effectiveLimiterNorm = effectiveLimiterNorm
         )
     }
 
